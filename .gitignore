@@ -1,0 +1,14 @@
+# Generated Android and IDE build files
+**/build/
+.gradle/
+.idea/
+*.iml
+local.properties
+*.apk
+*.aab
+*.jar
+
+# Keep portable CodeAssist project metadata, omit local caches and history
+.platform/*
+!.platform/workspace.json
+!.platform/plugins.json

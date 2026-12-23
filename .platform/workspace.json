@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "projects": [
+    {
+      "id": "Aperture",
+      "name": "Aperture",
+      "root": "",
+      "buildSystem": "native",
+      "settings": {},
+      "modules": [
+        {
+          "id": "app",
+          "name": "app",
+          "dir": "app"
+        },
+        {
+          "id": "engine",
+          "name": "engine",
+          "dir": "engine"
+        }
+      ],
+      "libraries": []
+    }
+  ]
+}
