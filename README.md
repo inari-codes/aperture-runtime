@@ -1,5 +1,7 @@
 # Aperture Application Runtime
 
+See the [roadmap](TODO.md) for planned work.
+
 Aperture Host runs A Mini applications on Android. Platform packages stay under
 `dev.aperture`.
 
