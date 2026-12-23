@@ -2,8 +2,8 @@
 
 See the [roadmap](TODO.md) for planned work.
 
-Aperture Host runs A Mini applications on Android. Platform packages stay under
-`dev.aperture`.
+Aperture Host runs [A Mini](https://github.com/inari-codes/a-mini) applications
+on Android. Platform packages stay under `dev.aperture`.
 
 ## App library
 
@@ -110,3 +110,7 @@ On a device, check installation, editing, draft recovery, Run, Back, deletion
 and rotation. Native UI behavior has not yet been verified on a device.
 Running apps stop on activity recreation. Multi-file installation currently
 accepts flat `.mini` files.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
