@@ -2,8 +2,9 @@
 
 ## Runtime and Android
 
-- [ ] Automate compiler seed regeneration during development when
+- [x] Automate compiler seed regeneration during development when
   `compiler.mini` changes. Verify the generated `compiler.amb` before use.
+  See `scripts/regenerate_seed.py`.
 - [ ] Design an Android-specific component API for A Mini applications.
   Document component lifecycle and how it relates to the existing GUI calls.
 - [ ] Evaluate migrating the host UI and native component adapter to Jetpack
@@ -13,7 +14,8 @@
 
 ## App library
 
-- [ ] Add app export for source files and modules. Decide on a portable bundle
-  format and document the import/export workflow.
-- [ ] Support per-app icons in the library and editor, with a default icon
-  for apps that do not provide one.
+- [x] Add app export for source files and modules. Portable JSON bundle
+  format (`aperture-app-bundle`) with import/export support in AppStore
+  and an Export button in the library.
+- [x] Support per-app icons in the library and editor, with a default icon
+  (colored circle with app initial) for apps that do not provide one.

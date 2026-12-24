@@ -20,6 +20,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -136,6 +137,24 @@ public class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    private android.graphics.Bitmap defaultIcon(String name) {
+        int size = dp(40);
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+        android.graphics.Paint paint = new android.graphics.Paint();
+        paint.setAntiAlias(true);
+        paint.setColor(0xFF3B82F6);
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
+        paint.setColor(0xFFFFFFFF);
+        paint.setTextSize(size * 0.5f);
+        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        String letter = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
+        android.graphics.Paint.FontMetrics metrics = paint.getFontMetrics();
+        float textY = size / 2f - (metrics.ascent + metrics.descent) / 2f;
+        canvas.drawText(letter, size / 2f, textY, paint);
+        return bitmap;
+    }
+
     private void error(String message) {
         if (destroyed || isFinishing()) return;
         new AlertDialog.Builder(this).setTitle("Aperture")
@@ -173,7 +192,26 @@ public class MainActivity extends Activity {
             if (apps.isEmpty()) content.addView(label("No apps installed yet.", 16));
             for (final App app : apps) {
                 LinearLayout card = column();
-                card.addView(label(app.name, 21));
+                LinearLayout header = new LinearLayout(this);
+                header.setOrientation(LinearLayout.HORIZONTAL);
+                header.setGravity(Gravity.CENTER_VERTICAL);
+                ImageView icon = new ImageView(this);
+                if (store.hasIcon(app)) {
+                    try {
+                        android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(store.iconFile(app).getAbsolutePath());
+                        if (bitmap != null) icon.setImageBitmap(bitmap);
+                        else icon.setImageBitmap(defaultIcon(app.name));
+                    } catch (Exception e) { icon.setImageBitmap(defaultIcon(app.name)); }
+                } else {
+                    icon.setImageBitmap(defaultIcon(app.name));
+                }
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+                iconParams.setMarginEnd(dp(12));
+                icon.setLayoutParams(iconParams);
+                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                header.addView(icon);
+                header.addView(label(app.name, 21));
+                card.addView(header);
                 LinearLayout row = new LinearLayout(this);
                 row.addView(button("Run", new Runnable() {
                     public void run() { runApp(app, false, ENTRY); }
@@ -183,6 +221,9 @@ public class MainActivity extends Activity {
                         try { showEditor(app, ENTRY); }
                         catch (IOException e) { error(e.getMessage()); }
                     }
+                }));
+                row.addView(button("Export", new Runnable() {
+                    public void run() { exportApp(app); }
                 }));
                 row.addView(button("Delete", new Runnable() {
                     public void run() { confirmDelete(app); }
@@ -195,6 +236,23 @@ public class MainActivity extends Activity {
         }
         setContentView(scroll);
     }
+
+    private void exportApp(final App app) {
+        try {
+            String bundle = store.export(app);
+            String fileName = app.name.replaceAll("[^A-Za-z0-9._-]", "_") + ".aminiapp";
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(android.content.Intent.EXTRA_TITLE, fileName);
+            exportAppBundle = bundle;
+            startActivityForResult(intent, 41);
+        } catch (IOException e) {
+            error("Export failed: " + e.getMessage());
+        }
+    }
+
+    private String exportAppBundle;
 
     private interface NameAction { void accept(String name) throws IOException; }
 
@@ -237,6 +295,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 41 && result == RESULT_OK && data != null && exportAppBundle != null) {
+            android.net.Uri uri = data.getData();
+            if (uri != null) {
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out != null) out.write(exportAppBundle.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    toast("App exported.");
+                } catch (java.io.IOException e) {
+                    error("Export failed: " + e.getMessage());
+                }
+            }
+            exportAppBundle = null;
+            return;
+        }
         if (request != PICK_DOCUMENT || result != RESULT_OK || data == null) return;
         final List<Uri> uris = new ArrayList<Uri>();
         ClipData clips = data.getClipData();

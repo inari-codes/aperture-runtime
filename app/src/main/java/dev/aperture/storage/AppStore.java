@@ -77,6 +77,8 @@ public final class AppStore {
     private File appDir(App app) { return new File(root, app.id); }
     public File sourceDir(App app) { return new File(appDir(app), "src"); }
     public File dataDir(App app) { return new File(appDir(app), "data"); }
+    public File iconFile(App app) { return new File(appDir(app), "icon.png"); }
+    public boolean hasIcon(App app) { return iconFile(app).isFile(); }
 
     private File sourceFile(App app, String name) throws IOException {
         if (!validSourceName(name)) throw new IOException("Use a simple file name ending in .mini");
@@ -164,6 +166,71 @@ public final class AppStore {
         if (!removeTree(appDir(app))) throw new IOException("Could not delete all app files");
     }
 
+    /** Exports an app's source files as a portable JSON bundle. */
+    public String export(App app) throws IOException {
+        StringBuilder json = new StringBuilder();
+        json.append("{");
+        json.append("\"format\":\"aperture-app-bundle\"");
+        json.append(",\"version\":1");
+        json.append(",\"name\":\"" + escapeJson(app.name) + "\"");
+        json.append(",\"created\":" + System.currentTimeMillis());
+        json.append(",\"files\":{");
+        List<String> names = sources(app);
+        for (int i = 0; i < names.size(); i++) {
+            if (i > 0) json.append(",");
+            String name = names.get(i);
+            String source = readSource(app, name);
+            json.append("\"" + escapeJson(name) + "\":\"" + escapeJson(source) + "\"");
+        }
+        json.append("}");
+        json.append("}");
+        return json.toString();
+    }
+
+    private static String escapeJson(String value) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"': out.append("\\\""); break;
+                case '\\': out.append("\\\\"); break;
+                case '\n': out.append("\\n"); break;
+                case '\r': out.append("\\r"); break;
+                case '\t': out.append("\\t"); break;
+                case '\b': out.append("\\b"); break;
+                case '\f': out.append("\\f"); break;
+                default:
+                    if (c < ' ') out.append(String.format("\\u%04x", (int) c));
+                    else out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** Imports an app from a portable JSON bundle produced by {@link #export}. */
+    public App importBundle(String json) throws IOException {
+        // Minimal JSON parser sufficient for the export bundle format.
+        Object parsed = parseJson(json);
+        if (!(parsed instanceof java.util.Map)) throw new IOException("Invalid app bundle");
+        java.util.Map<String, Object> bundle = (java.util.Map<String, Object>) parsed;
+        Object format = bundle.get("format");
+        if (!"aperture-app-bundle".equals(format)) throw new IOException("Not an Aperture app bundle");
+        Object nameObj = bundle.get("name");
+        if (!(nameObj instanceof String)) throw new IOException("Bundle missing app name");
+        String name = validName((String) nameObj);
+        Object filesObj = bundle.get("files");
+        if (!(filesObj instanceof java.util.Map)) throw new IOException("Bundle missing source files");
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> filesMap = (java.util.Map<String, Object>) filesObj;
+        java.util.Map<String, String> files = new java.util.LinkedHashMap<String, String>();
+        for (java.util.Map.Entry<String, Object> entry : filesMap.entrySet()) {
+            if (!(entry.getValue() instanceof String))
+                throw new IOException("Invalid source content for " + entry.getKey());
+            files.put(entry.getKey(), (String) entry.getValue());
+        }
+        return install(name, files);
+    }
+
     private static boolean removeTree(File file) {
         boolean ok = true;
         File[] children = file.listFiles();
@@ -179,5 +246,123 @@ public final class AppStore {
         files.put("main.mini", source);
         install("Counter", files);
         context.getSharedPreferences("aperture_library", Context.MODE_PRIVATE).edit().putBoolean("seeded", true).apply();
+    }
+
+    /** Minimal JSON parser sufficient for the export bundle format. */
+    private static Object parseJson(String text) throws IOException {
+        return new JsonReader(text).readValue();
+    }
+
+    private static final class JsonReader {
+        private final String text;
+        private int pos = 0;
+
+        JsonReader(String text) { this.text = text; }
+
+        private void space() {
+            while (pos < text.length && Character.isWhitespace(text.charAt(pos))) pos++;
+        }
+
+        Object readValue() throws IOException {
+            space();
+            if (pos >= text.length) throw new IOException("Unexpected end of JSON");
+            char c = text.charAt(pos);
+            if (c == '{') return readObject();
+            if (c == '[') return readArray();
+            if (c == '"') return readString();
+            if (c == 't') { expect("true"); return true; }
+            if (c == 'f') { expect("false"); return false; }
+            if (c == 'n') { expect("null"); return null; }
+            return readNumber();
+        }
+
+        private java.util.Map<String, Object> readObject() throws IOException {
+            pos++; // skip {
+            java.util.Map<String, Object> result = new java.util.LinkedHashMap<String, Object>();
+            space();
+            if (pos < text.length && text.charAt(pos) == '}') { pos++; return result; }
+            while (true) {
+                space();
+                String key = readString();
+                space();
+                expect(":");
+                Object value = readValue();
+                result.put(key, value);
+                space();
+                if (pos < text.length && text.charAt(pos) == ',') { pos++; continue; }
+                if (pos < text.length && text.charAt(pos) == '}') { pos++; break; }
+                throw new IOException("Expected ',' or '}' in object");
+            }
+            return result;
+        }
+
+        private java.util.List<Object> readArray() throws IOException {
+            pos++; // skip [
+            java.util.List<Object> result = new java.util.ArrayList<Object>();
+            space();
+            if (pos < text.length && text.charAt(pos) == ']') { pos++; return result; }
+            while (true) {
+                result.add(readValue());
+                space();
+                if (pos < text.length && text.charAt(pos) == ',') { pos++; continue; }
+                if (pos < text.length && text.charAt(pos) == ']') { pos++; break; }
+                throw new IOException("Expected ',' or ']' in array");
+            }
+        }
+
+        private String readString() throws IOException {
+            expect("\"");
+            StringBuilder out = new StringBuilder();
+            while (pos < text.length) {
+                char c = text.charAt(pos++);
+                if (c == '"') return out.toString();
+                if (c == '\\') {
+                    if (pos >= text.length) throw new IOException("Unterminated escape");
+                    char e = text.charAt(pos++);
+                    switch (e) {
+                        case '"': out.append('"'); break;
+                        case '\\': out.append('\\'); break;
+                        case '/': out.append('/'); break;
+                        case 'n': out.append('\n'); break;
+                        case 'r': out.append('\r'); break;
+                        case 't': out.append('\t'); break;
+                        case 'b': out.append('\b'); break;
+                        case 'f': out.append('\f'); break;
+                        case 'u':
+                            if (pos + 4 > text.length) throw new IOException("Invalid unicode escape");
+                            out.append((char) Integer.parseInt(text.substring(pos, pos + 4), 16));
+                            pos += 4;
+                            break;
+                        default: throw new IOException("Invalid escape: " + e);
+                    }
+                } else {
+                    out.append(c);
+                }
+            }
+            throw new IOException("Unterminated string");
+        }
+
+        private Object readNumber() throws IOException {
+            int start = pos;
+            if (pos < text.length && text.charAt(pos) == '-') pos++;
+            while (pos < text.length && Character.isDigit(text.charAt(pos))) pos++;
+            boolean isFloat = false;
+            if (pos < text.length && text.charAt(pos) == '.') { isFloat = true; pos++; }
+            while (pos < text.length && Character.isDigit(text.charAt(pos))) pos++;
+            if (pos < text.length && (text.charAt(pos) == 'e' || text.charAt(pos) == 'E')) { isFloat = true; pos++; }
+            String raw = text.substring(start, pos);
+            try {
+                return isFloat ? Double.parseDouble(raw) : Long.parseLong(raw);
+            } catch (NumberFormatException e) {
+                throw new IOException("Invalid number: " + raw);
+            }
+        }
+
+        private void expect(String literal) throws IOException {
+            for (int i = 0; i < literal.length(); i++) {
+                if (pos >= text.length || text.charAt(pos++) != literal.charAt(i))
+                    throw new IOException("Expected '" + literal + "'");
+            }
+        }
     }
 }
